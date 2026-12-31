@@ -1,0 +1,1947 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>自作自受的花蓮人 - 辯論計時器</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Noto+Sans+TC:wght@500;700;900&display=swap">
+<style>
+  /* ── 漫畫爆炸 Comic Pop theme ──
+     JS reads --cream / --coral / --orange / --sky / --warn / --alert / --gray-blue
+     for timer ring + label colors, so those names are kept as semantic aliases. */
+  :root {
+    --paper:        #FFF4D6;
+    --ink:          #111111;
+    --white:        #FFFFFF;
+    --red:          #F51406;   /* 主視覺紅 */
+    --red-dk:       #D10F00;   /* 白底上的紅字 */
+    --blue:         #1F3FBF;
+    --yellow:       #FFD400;
+    --yellow-lt:    #FFE766;
+    --muted:        #555555;
+    --pro-tint:     #FFF0EE;
+    --opt-a:        var(--red);
+    --opt-b:        var(--blue);
+    --opt-c:        var(--yellow);
+
+    --cream:        var(--ink);    /* timer text / neutral label */
+    --coral:        var(--red);    /* 正方 */
+    --orange:       var(--blue);   /* 反方 */
+    --sky:          #0089B8;       /* 觀眾投票 */
+    --warn:         #FF7A00;
+    --alert:        #C8001E;
+    --gray-blue:    #6B6B6B;       /* 討論 / 次要 */
+    --track:        rgba(17,17,17,0.12);
+
+    --line:         4px solid var(--ink);
+    --shadow:       6px 6px 0 var(--ink);
+    --shadow-sm:    4px 4px 0 var(--ink);
+    --font:         "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    --font-num:     "Bungee", "Noto Sans TC", sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    font-family: var(--font);
+    color: var(--ink);
+    background-color: var(--paper);
+    background-image: radial-gradient(rgba(17,17,17,0.12) 1.6px, transparent 1.8px);
+    background-size: 14px 14px;
+    overflow: hidden;
+  }
+
+  #app {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    height: 100vh;
+    min-height: 600px;
+  }
+
+  /* ── Title Bar ─────────────────────────────────────────────────────── */
+  #title-bar {
+    background: var(--white);
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    padding: 6px 28px;
+    border-bottom: 5px solid var(--ink);
+    gap: 16px;
+  }
+  /* Live participation stickers (votes / comments / likes) */
+  #title-left { min-width: 0; display: flex; align-items: center; gap: clamp(8px, 1vw, 14px); }
+  .live-stat {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    background: var(--white);
+    border: 4px solid var(--ink);
+    box-shadow: 5px 5px 0 var(--ink);
+    padding: 4px clamp(10px, 1vw, 16px);
+    min-width: 4.6em;
+  }
+  .live-stat:nth-child(1) { background: var(--yellow); transform: rotate(-3deg); }
+  .live-stat:nth-child(2) { transform: rotate(2deg); }
+  .live-stat:nth-child(3) { transform: rotate(-2deg); }
+  .live-stat-label { font-size: 13px; font-weight: 900; white-space: nowrap; }
+  .live-stat-num { font-family: var(--font-num); font-size: clamp(22px, 2.2vw, 34px); line-height: 1; }
+  #stat-comments { color: var(--blue); }
+  #stat-likes    { color: var(--red-dk); }
+  .live-stat-num.bump { animation: stat-bump 0.35s ease-out; }
+  @keyframes stat-bump { 40% { transform: scale(1.35); } }
+  @media (prefers-reduced-motion: reduce) { .live-stat-num.bump { animation: none; } }
+  #title-left .live-badge { display: inline-flex; align-items: center; gap: 6px; }
+  #title-left .live-badge::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--red); }
+  @media (max-width: 1250px) { #title-left .live-badge { display: none; } }
+  #title-bar h1 { line-height: 0; display: flex; justify-content: center; }
+  #title-img {
+    height: clamp(56px, 11vh, 118px);
+    max-width: 100%;
+    object-fit: contain;
+    transform: rotate(-2deg);
+  }
+  #title-right { display: flex; align-items: center; justify-content: flex-end; gap: 14px; }
+  #progress-text {
+    font-family: var(--font-num);
+    font-size: clamp(13px, 1.4vw, 20px);
+    background: var(--ink);
+    color: var(--yellow);
+    padding: 6px 14px;
+    transform: rotate(3deg);
+    white-space: nowrap;
+  }
+
+  #qr-btn {
+    background: var(--yellow);
+    color: var(--ink);
+    height: 44px;
+    padding: 0 14px;
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+
+  /* ── Main Area ─────────────────────────────────────────────────────── */
+  #main {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 32px;
+    padding: 22px 32px 26px;
+    overflow: hidden;
+  }
+
+  /* ════════════════════════════════════════
+     LEFT PANEL — Timer + Stage Info
+  ════════════════════════════════════════ */
+  #left-panel {
+    position: relative;
+    background: var(--white);
+    border: var(--line);
+    box-shadow: 8px 8px 0 var(--ink);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 24px 16px;
+    gap: 12px;
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  #svg-wrapper {
+    height: min(400px, 40vh, 36vw);
+    transition: height 0.2s;
+    aspect-ratio: 1;
+    flex-shrink: 0;
+  }
+  #svg-wrapper svg { width: 100%; height: 100%; overflow: visible; }
+
+  #arc-face  { fill: var(--white); stroke: var(--ink); stroke-width: 6; }
+  #arc-rim   { fill: none; stroke: var(--ink); stroke-width: 6; }
+  .arc-stripe-base { fill: none; stroke: var(--yellow); }
+  .arc-stripe      { fill: none; stroke: var(--yellow-lt); }
+  #time-text {
+    font-size: 88px;
+    fill: var(--ink);
+    dominant-baseline: middle;
+    text-anchor: middle;
+    font-family: var(--font-num);
+    transition: fill 0.3s;
+  }
+  #overtime-hint {
+    font-size: 22px;
+    font-weight: 900;
+    fill: var(--alert);
+    dominant-baseline: middle;
+    text-anchor: middle;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  #overtime-hint.visible { opacity: 1; animation: overtime-pulse 1.6s ease-in-out infinite; }
+  #time-caption {
+    font-size: 20px;
+    font-weight: 900;
+    fill: var(--red-dk);
+    dominant-baseline: middle;
+    text-anchor: middle;
+  }
+  #overtime-hint.visible ~ #time-caption { display: none; }
+  @keyframes overtime-pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.55; } }
+  @media (prefers-reduced-motion: reduce) {
+    #overtime-hint.visible { animation: none; }
+  }
+  #arc-track    { fill: none; stroke: #EFE6CC; }
+  #arc-progress { fill: none; stroke: var(--coral); stroke-linecap: butt;
+                  transition: stroke-dashoffset 0.25s linear; }
+
+  #side-label {
+    font-size: clamp(13px, 1.5vw, 18px);
+    font-weight: 900;
+    color: var(--coral);
+    transition: color 0.3s;
+    margin-top: -4px;
+  }
+
+  /* Stage banner (top of left panel) */
+  #stage-name {
+    font-size: clamp(22px, 2.6vw, 38px);
+    font-weight: 900;
+    color: var(--white);
+    background: var(--red);
+    border: 4px solid var(--ink);
+    box-shadow: var(--shadow);
+    padding: 6px 30px;
+    transform: skew(-8deg);
+    line-height: 1.25;
+    text-align: center;
+    max-width: 100%;
+    flex-shrink: 0;
+  }
+  .info-label {
+    font-size: 12px;
+    font-weight: 900;
+    color: var(--white);
+    background: var(--ink);
+    padding: 1px 8px;
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+  }
+  #next-stage-row { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  #next-stage-text {
+    font-size: clamp(12px, 1.2vw, 15px);
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  /* Controls under the timer */
+  #btn-inner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .btn-sep { width: 4px; }
+
+  /* Admin-only tools row */
+  #admin-tools { display: none; gap: 8px; align-items: center; width: min(560px, 100%); flex-shrink: 0; }
+  body.admin-mode #admin-tools { display: flex; }
+  body.admin-mode #svg-wrapper { height: min(380px, 33vh, 34vw); }
+  #stage-select {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    padding: 0 32px 0 12px;
+    background-color: var(--white);
+    color: var(--ink);
+    border: 3px solid var(--ink);
+    border-radius: 0;
+    font-size: 14px;
+    font-family: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    outline: none;
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23111111' stroke-width='2.5' fill='none'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+  }
+  #stage-select:disabled { opacity: 0.5; cursor: not-allowed; }
+  #stage-select:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  #admin-tools button { height: 40px; font-size: 13px; padding: 0 12px; box-shadow: 3px 3px 0 var(--ink); }
+
+  /* Dot bar */
+  #dot-bar { width: min(560px, 100%); flex-shrink: 0; }
+  #dots-container {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+  .dot-item {
+    display: flex; align-items: center; justify-content: center;
+    flex: 1; cursor: pointer; padding: 6px 0;
+  }
+  .dot-item:hover .dot { transform: skew(-12deg) scale(1.2); }
+  .dot { transition: all 0.25s ease; flex-shrink: 0; border: 3px solid var(--ink); transform: skew(-12deg); }
+  .dot.past    { width: 14px; height: 14px; background: var(--ink); }
+  .dot.current { width: 28px; height: 16px; background: var(--red); }
+  .dot.future  { width: 14px; height: 14px; background: var(--white); }
+
+  /* ════════════════════════════════════════
+     RIGHT PANEL — Votes + Comments
+  ════════════════════════════════════════ */
+  #right-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+    overflow: visible;
+    min-height: 0;
+  }
+  .panel {
+    background: var(--white);
+    border: var(--line);
+    box-shadow: 8px 8px 0 var(--ink);
+  }
+
+  /* Live vote card (A/B/C of the current question, or speaker-vote status) */
+  #vote-card { padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 10px; flex-shrink: 0; }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  #live-vote-total { font-size: 15px; font-weight: 900; white-space: nowrap; }
+  #vote-card-question {
+    font-size: clamp(15px, 1.4vw, 20px);
+    font-weight: 900;
+    line-height: 1.45;
+  }
+  #vote-card-note { font-size: 14px; font-weight: 700; color: var(--muted); }
+  #vote-card-note:empty { display: none; }
+  #vote-card-rows { display: flex; flex-direction: column; gap: 8px; }
+  .vc-row { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 10px; }
+  .opt-letter {
+    font-family: var(--font-num);
+    width: 34px; height: 34px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 3px solid var(--ink);
+    color: var(--white);
+    font-size: 16px;
+  }
+  .opt-a { background: var(--opt-a); }
+  .opt-b { background: var(--opt-b); }
+  .opt-c { background: var(--opt-c); color: var(--ink); }
+  .vc-label { width: 6.2em; font-size: clamp(14px, 1.3vw, 18px); font-weight: 900; white-space: nowrap; }
+  .vc-bar { height: 26px; border: 3px solid var(--ink); background: var(--white); overflow: hidden; }
+  .vc-fill { height: 100%; width: 0%; transition: width 0.8s cubic-bezier(.4,0,.2,1); }
+  .vc-num { font-size: 14px; font-weight: 900; white-space: nowrap; min-width: 6.5em; text-align: right; }
+  .live-badge {
+    font-family: var(--font-num);
+    font-size: 13px;
+    background: var(--ink);
+    color: var(--yellow);
+    padding: 2px 10px;
+  }
+
+  .section-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .section-title {
+    font-size: 22px;
+    font-weight: 900;
+    color: var(--ink);
+  }
+  .section-badge {
+    font-family: var(--font-num);
+    font-size: 13px;
+    color: var(--yellow);
+    background: var(--ink);
+    padding: 2px 8px;
+  }
+  .section-badge:empty { display: none; }
+
+  /* ── Comment Section ── */
+  #comment-section {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 16px 20px 14px;
+    min-height: 0;
+  }
+  #comment-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 12px;
+    flex-shrink: 0;
+  }
+  #comment-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .admin-active #comment-actions { width: 100%; justify-content: flex-start; }
+
+  .action-btn {
+    background: var(--white);
+    color: var(--ink);
+    border: 3px solid var(--ink);
+    border-radius: 0;
+    padding: 0 10px;
+    font-size: 13px;
+    font-family: inherit;
+    font-weight: 900;
+    cursor: pointer;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    height: 40px;
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+  .action-btn:hover { background: var(--yellow-lt); }
+  .action-btn.danger { background: var(--pro-tint); color: var(--red-dk); }
+  .action-btn.danger:hover { background: #FFD9D4; }
+  a.action-btn { text-decoration: none; }
+  #export-btn, #clear-votes-btn, #clear-comments-btn, #toggle-vote-btn, #reveal-vote-btn { display: none; }
+  .admin-active #export-btn,
+  .admin-active #clear-votes-btn,
+  .admin-active #clear-comments-btn,
+  .admin-active #toggle-vote-btn,
+  .admin-active #reveal-vote-btn { display: inline-flex; }
+
+  /* ── Fullscreen vote-result overlay ── */
+  #vote-result-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background-color: var(--yellow);
+    background-image: repeating-conic-gradient(from 0deg at 50% 50%, var(--yellow) 0deg 8deg, var(--yellow-lt) 8deg 16deg);
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 22px;
+    padding: 40px;
+  }
+  body.vote-revealed #vote-result-overlay { display: flex; }
+
+  #vro-label {
+    font-size: clamp(16px, 2vw, 26px);
+    font-weight: 900;
+    color: var(--yellow);
+    background: var(--ink);
+    padding: 4px 22px;
+    letter-spacing: 0.18em;
+    transform: rotate(-3deg);
+  }
+  #vro-topic {
+    font-size: clamp(20px, 2.6vw, 36px);
+    font-weight: 900;
+    color: var(--ink);
+    background: var(--white);
+    border: var(--line);
+    box-shadow: var(--shadow);
+    text-align: center;
+    padding: 12px 30px;
+    max-width: 1100px;
+  }
+  #vro-body { display: flex; align-items: center; justify-content: center; gap: clamp(24px, 3vw, 48px); width: min(1500px, 94vw); }
+  #vro-rows { display: flex; flex-direction: column; gap: 16px; flex: 1; min-width: 0; max-width: 1100px; }
+
+  /* Speaker winner photo(s) with a crown on the head */
+  #vro-podium { --podium-size: min(46vh, 26vw); display: flex; gap: 22px; flex-shrink: 0; padding-top: calc(var(--podium-size) * 0.18); }
+  #vro-podium:empty { display: none; }
+  #vro-podium[data-count="2"] { --podium-size: min(36vh, 20vw); }
+  #vro-podium[data-count="3"],
+  #vro-podium[data-count="4"] { --podium-size: min(19vh, 13vw); }
+  /* 3+ way tie: photos on top, ranking below */
+  #vro-body[data-podium="3"], #vro-body[data-podium="4"] { flex-direction: column; gap: 14px; }
+  #vro-body[data-podium="3"] #vro-rows, #vro-body[data-podium="4"] #vro-rows { width: min(1100px, 92vw); flex: none; gap: 10px; }
+  #vro-body[data-podium="3"] .vro-row, #vro-body[data-podium="4"] .vro-row { padding: 6px 22px; }
+  @media (max-height: 800px) {
+    #vote-result-overlay { gap: 12px; padding: 20px 40px; }
+    #vro-body[data-podium="3"] #vro-podium, #vro-body[data-podium="4"] #vro-podium { --podium-size: min(14vh, 11vw); }
+    #vro-body[data-podium="3"] .vro-row, #vro-body[data-podium="4"] .vro-row { padding: 2px 18px; }
+    #vro-body[data-podium="3"] .vro-row .opt-letter, #vro-body[data-podium="4"] .vro-row .opt-letter { width: 40px; height: 40px; font-size: 20px; }
+  }
+  .podium-card { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .podium-photo {
+    position: relative;
+    width: var(--podium-size);
+    height: var(--podium-size);
+    transform: rotate(-2deg);
+  }
+  .podium-photo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background: var(--white);
+    border: 6px solid var(--ink);
+    box-shadow: 10px 10px 0 var(--ink);
+  }
+  .podium-crown {
+    position: absolute;
+    width: 36%;
+    left: var(--x);
+    top: var(--y);
+    transform: translate(-50%, -100%) rotate(var(--rot));
+    transform-origin: 50% 100%;
+    filter: drop-shadow(4px 4px 0 var(--ink));
+    pointer-events: none;
+  }
+  .podium-play .podium-photo { animation: podium-pop 0.45s cubic-bezier(.3,1.6,.6,1) both; }
+  .podium-play .podium-crown { animation: crown-drop 0.7s cubic-bezier(.3,1.5,.55,1) 0.45s both; }
+  @keyframes podium-pop {
+    from { transform: rotate(-2deg) scale(0.6); opacity: 0; }
+    to   { transform: rotate(-2deg) scale(1);   opacity: 1; }
+  }
+  @keyframes crown-drop {
+    from { transform: translate(-50%, -260%) rotate(calc(var(--rot) - 25deg)); opacity: 0; }
+    60%  { opacity: 1; }
+    to   { transform: translate(-50%, -100%) rotate(var(--rot)); opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .podium-play .podium-photo, .podium-play .podium-crown { animation: none; }
+  }
+  .podium-name {
+    font-size: clamp(20px, 2.4vw, 34px);
+    font-weight: 900;
+    color: var(--white);
+    background: var(--red);
+    border: 4px solid var(--ink);
+    box-shadow: var(--shadow-sm);
+    padding: 2px 20px;
+    transform: skew(-8deg);
+    white-space: nowrap;
+  }
+  .vro-row {
+    display: grid;
+    grid-template-columns: auto auto 1fr auto;
+    align-items: center;
+    gap: 18px;
+    background: var(--white);
+    border: 5px solid var(--ink);
+    box-shadow: 8px 8px 0 var(--ink);
+    padding: 12px 22px;
+  }
+  .vro-row.vro-winner { background: var(--yellow-lt); transform: scale(1.03); }
+  .vro-row .opt-letter { width: 54px; height: 54px; font-size: 26px; }
+  .vro-name { width: 6.6em; font-size: clamp(22px, 2.6vw, 38px); font-weight: 900; white-space: nowrap; }
+  .vro-bar { height: 40px; border: 4px solid var(--ink); background: var(--white); overflow: hidden; }
+  .vro-fill { height: 100%; width: 0%; transition: width 1.2s cubic-bezier(.4,0,.2,1); }
+  .vro-num { font-family: var(--font-num); font-size: clamp(26px, 3.2vw, 46px); white-space: nowrap; min-width: 4.2em; text-align: right; }
+  .vro-num small { font-family: var(--font); font-weight: 900; font-size: 0.5em; margin-left: 4px; }
+  #vro-total {
+    font-size: clamp(15px, 1.6vw, 20px);
+    color: var(--ink);
+    font-weight: 900;
+  }
+  #vro-close-btn {
+    position: absolute;
+    top: 20px;
+    right: 24px;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    background: var(--white);
+    color: var(--ink);
+    font-size: 22px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #comment-list {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 0 6px 6px 0;
+  }
+  #comment-list::-webkit-scrollbar { width: 8px; }
+  #comment-list::-webkit-scrollbar-thumb { background: var(--ink); }
+
+  .comment-item {
+    background: var(--white);
+    border: 3px solid var(--ink);
+    padding: 9px 12px;
+    animation: popIn 0.25s ease;
+  }
+  @keyframes popIn { from { opacity: 0; transform: scale(0.96) translateY(6px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .comment-item { animation: none; } }
+
+  .comment-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+  }
+  .comment-nick { font-size: 14px; font-weight: 900; color: var(--ink); }
+  .comment-right { display: flex; align-items: center; gap: 6px; }
+  .comment-time { font-size: 12px; font-weight: 700; color: var(--muted); }
+  .comment-del {
+    background: none; border: none; box-shadow: none;
+    color: var(--alert); cursor: pointer;
+    font-size: 14px; line-height: 1;
+    padding: 2px 4px; height: auto;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.15s;
+  }
+  .comment-del:hover, .comment-del:active { transform: none; box-shadow: none; }
+  .admin-active .comment-del { opacity: 0.6; pointer-events: auto; }
+  .admin-active .comment-del:hover { opacity: 1; }
+  .comment-text {
+    font-size: clamp(14px, 1.5vw, 17px);
+    font-weight: 500;
+    color: var(--ink);
+    line-height: 1.5;
+    word-break: break-word;
+  }
+  .comment-likes {
+    font-size: 13px;
+    color: var(--ink);
+    font-weight: 900;
+    background: var(--yellow);
+    border: 2px solid var(--ink);
+    padding: 0 7px;
+  }
+  #no-comments {
+    text-align: center;
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 700;
+    padding: 40px 0;
+    pointer-events: none;
+  }
+
+  /* ── Buttons ─────────────────────────────────────────────────────── */
+  button {
+    font-family: inherit;
+    font-weight: 900;
+    color: var(--ink);
+    background: var(--white);
+    border: 3px solid var(--ink);
+    border-radius: 0;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.08s, box-shadow 0.08s;
+    padding: 0 18px;
+    height: 46px;
+    font-size: 15px;
+    white-space: nowrap;
+    box-shadow: var(--shadow-sm);
+  }
+  button:hover  { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink); }
+  button:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
+  button:focus-visible, .action-btn:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
+
+  .btn-nav   { background: var(--white);  color: var(--ink); }
+  .btn-play  { background: var(--red);    color: var(--white); font-size: 20px;
+               padding: 0 26px; min-width: 128px; height: 60px; box-shadow: var(--shadow); }
+  .btn-play.running { background: var(--ink); color: var(--yellow); }
+  .btn-reset { background: var(--yellow); color: var(--ink); }
+  .btn-plus,
+  .btn-minus,
+  .btn-fs    { background: var(--white);  color: var(--ink); padding: 0 12px; font-size: 14px; height: 44px; }
+  .btn-plus,
+  .btn-minus { font-family: var(--font-num); font-weight: 400; }
+
+  #shortcut-hint {
+    display: none;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  @media (min-height: 860px) { body.admin-mode #shortcut-hint { display: block; } }
+
+  /* Fullscreen */
+  :fullscreen #app       { height: 100vh; }
+  :-webkit-full-screen #app { height: 100vh; }
+
+  /* ── Modals ─────────────────────────────────────────────────────────── */
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(17,17,17,0.6);
+    z-index: 200;
+    align-items: center;
+    justify-content: center;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal-box {
+    background: var(--white);
+    border: 5px solid var(--ink);
+    box-shadow: 10px 10px 0 var(--ink);
+    padding: 26px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 300px;
+    max-width: 90vw;
+  }
+  .modal-box h3 { color: var(--ink); font-size: 20px; font-weight: 900; }
+  .modal-input {
+    height: 48px;
+    padding: 0 14px;
+    border: 3px solid var(--ink);
+    border-radius: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-size: 16px;
+    font-family: inherit;
+    outline: none;
+    width: 100%;
+  }
+  .modal-input:focus { box-shadow: var(--shadow-sm); }
+  .modal-error { color: var(--alert); font-size: 13px; font-weight: 700; display: none; }
+  .modal-btns { display: flex; gap: 10px; justify-content: flex-end; }
+  .modal-btn { padding: 0 20px; height: 44px; font-size: 15px; }
+  .modal-btn.confirm { background: var(--yellow); color: var(--ink); }
+  .modal-btn.cancel  { background: var(--white);  color: var(--ink); }
+  #export-textarea {
+    flex: 1; min-height: 0;
+    background: var(--paper); color: var(--ink);
+    border: 3px solid var(--ink);
+    padding: 14px;
+    font-family: "SF Mono", "Consolas", "Courier New", monospace;
+    font-size: 13px; line-height: 1.7;
+    resize: none; outline: none; overflow-y: auto;
+  }
+  #export-copy-hint { font-size: 13px; font-weight: 700; color: var(--red-dk); text-align: center; min-height: 18px; }
+
+  /* QR modal specifics */
+  #qr-modal .modal-box { align-items: center; }
+  #qr-modal h3 { text-align: center; }
+  #qrcode-container { border: 4px solid var(--ink); padding: 10px; background: var(--white); }
+  #qrcode-container canvas, #qrcode-container img { display: block; }
+  #qr-url-text {
+    font-size: 12px;
+    color: var(--muted);
+    word-break: break-all;
+    text-align: center;
+    max-width: 260px;
+  }
+
+  /* ── RWD ────────────────────────────────────────────────────────────── */
+  @media (max-width: 900px) {
+    html, body { overflow: auto; }
+    #app { height: auto; min-height: 100vh; }
+    #title-bar { grid-template-columns: 1fr auto; padding: 8px 14px; }
+    #title-left { display: none; }
+    #title-bar h1 { justify-content: flex-start; }
+    #title-img { height: 60px; }
+    #title-right { gap: 8px; }
+    #progress-text { display: none; }
+    #main { grid-template-columns: 1fr; overflow: visible; padding: 14px 16px 24px; gap: 22px; }
+    #svg-wrapper { height: min(320px, 78vw); }
+    #right-panel { min-height: 0; }
+    #comment-list { max-height: 360px; }
+    button { height: 44px; font-size: 14px; padding: 0 12px; }
+    .btn-play { padding: 0 16px; min-width: 96px; height: 52px; }
+    body.admin-mode #shortcut-hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- Title Bar -->
+  <header id="title-bar">
+    <div id="title-left" aria-label="即時參與數據">
+      <div class="live-stat"><span class="live-stat-label" id="stat-votes-label">已投票</span><span class="live-stat-num" id="stat-votes">0</span></div>
+      <div class="live-stat"><span class="live-stat-label">留言</span><span class="live-stat-num" id="stat-comments">0</span></div>
+      <div class="live-stat"><span class="live-stat-label">按讚</span><span class="live-stat-num" id="stat-likes">0</span></div>
+      <span class="live-badge">LIVE</span>
+    </div>
+    <h1>
+      <img id="title-img" src="assets/title.webp" alt="自作自受的花蓮人 — 第四場辯論活動">
+    </h1>
+    <div id="title-right">
+      <span id="progress-text">階段 1 / 14</span>
+      <button id="qr-btn">📱 QR Code</button>
+    </div>
+  </header>
+
+  <!-- Main -->
+  <div id="main">
+
+    <!-- Left: Stage + Timer + Controls -->
+    <div id="left-panel">
+      <div id="stage-name">正方立論</div>
+
+      <div id="svg-wrapper">
+        <svg viewBox="0 0 400 400">
+          <defs>
+            <!-- Remaining-time arc is used as an alpha mask, so the striped ring "drains" as time runs out -->
+            <mask id="arc-mask" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="400" height="400">
+              <circle id="arc-progress" cx="200" cy="200" r="168" stroke-width="36"
+                      stroke-dasharray="1055.6" stroke-dashoffset="0"
+                      transform="rotate(-90 200 200)"/>
+            </mask>
+          </defs>
+          <circle id="arc-track"   cx="200" cy="200" r="168" stroke-width="36"/>
+          <g mask="url(#arc-mask)">
+            <circle class="arc-stripe-base" cx="200" cy="200" r="168" stroke-width="36"/>
+            <circle class="arc-stripe"      cx="200" cy="200" r="168" stroke-width="36" stroke-dasharray="22 22"/>
+          </g>
+          <circle id="arc-face"    cx="200" cy="200" r="150"/>
+          <circle id="arc-rim"     cx="200" cy="200" r="186"/>
+          <text id="time-text"     x="200" y="190">00:00</text>
+          <text id="overtime-hint" x="200" y="252">超時中</text>
+          <text id="time-caption"  x="200" y="252">剩餘時間</text>
+        </svg>
+      </div>
+      <div id="side-label">● 正方發言</div>
+
+      <div id="btn-inner">
+        <button class="btn-nav"   id="btn-prev">上一階段</button>
+        <button class="btn-play"  id="btn-toggle">▶ 開始</button>
+        <button class="btn-reset" id="btn-reset">重置</button>
+        <button class="btn-nav"   id="btn-next">下一階段</button>
+        <div class="btn-sep"></div>
+        <button class="btn-minus" id="btn-m30">-30</button>
+        <button class="btn-plus"  id="btn-p30">+30</button>
+      </div>
+
+      <div id="dot-bar">
+        <div id="dots-container"></div>
+      </div>
+
+      <div id="next-stage-row">
+        <span class="info-label">下一階段</span>
+        <span id="next-stage-text">▶ 反方立論（3 分鐘）</span>
+      </div>
+
+      <!-- Admin-only tools (shown after admin login) -->
+      <div id="admin-tools">
+        <select id="stage-select" aria-label="快速切換階段"></select>
+        <button class="btn-minus" id="btn-m60">-60</button>
+        <button class="btn-plus"  id="btn-p60">+60</button>
+        <button class="btn-fs"    id="btn-fs">⛶ 全螢幕</button>
+      </div>
+      <div id="shortcut-hint">快捷鍵：空白鍵＝開始/暫停　←→＝換段　R＝重置　F11＝全螢幕</div>
+    </div>
+
+    <!-- Right: Live votes + Comments -->
+    <div id="right-panel">
+      <div id="vote-card" class="panel">
+        <div class="panel-head">
+          <span class="section-title" id="vote-card-title">即時投票</span>
+          <span id="live-vote-total">共 0 票</span>
+        </div>
+        <div id="vote-card-question"></div>
+        <div id="vote-card-rows"></div>
+        <div id="vote-card-note"></div>
+      </div>
+
+      <div id="comment-section" class="panel">
+        <div id="comment-header">
+          <div class="section-header" style="margin-bottom:0">
+            <span class="section-title">即時留言</span>
+            <span class="section-badge" id="comment-count"></span>
+            <span class="live-badge">LIVE</span>
+          </div>
+          <div id="comment-actions">
+            <button class="action-btn" id="toggle-vote-btn">停止投票</button>
+            <button class="action-btn danger" id="clear-votes-btn">清除投票</button>
+            <button class="action-btn danger" id="clear-comments-btn">清除留言</button>
+            <button class="action-btn" id="reveal-vote-btn">公布結果</button>
+            <button class="action-btn" id="export-btn">匯出資料</button>
+            <button class="action-btn" id="admin-btn">管理員</button>
+          </div>
+        </div>
+        <div id="comment-list">
+          <div id="no-comments">留言將即時顯示於此</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+<!-- Vote Result Overlay -->
+<div id="vote-result-overlay">
+  <div id="vro-label">投票結果</div>
+  <div id="vro-topic"></div>
+  <div id="vro-body">
+    <div id="vro-podium"></div>
+    <div id="vro-rows"></div>
+  </div>
+  <div id="vro-total">共 0 票</div>
+  <button id="vro-close-btn" aria-label="關閉">✕</button>
+</div>
+
+<!-- Admin Modal -->
+<div class="modal-overlay" id="admin-modal">
+  <div class="modal-box">
+    <h3>管理員驗證</h3>
+    <input type="password" class="modal-input" id="admin-pwd" placeholder="輸入密碼" autocomplete="off"/>
+    <div class="modal-error" id="admin-error">密碼錯誤，請再試</div>
+    <div class="modal-btns">
+      <button class="modal-btn cancel" id="admin-cancel">取消</button>
+      <button class="modal-btn confirm" id="admin-confirm">確認</button>
+    </div>
+  </div>
+</div>
+
+<!-- Export Modal -->
+<div class="modal-overlay" id="export-modal">
+  <div class="modal-box" style="width:min(680px,94vw); max-height:88vh; overflow:hidden; display:flex; flex-direction:column;">
+    <div style="display:flex; align-items:center; justify-content:space-between; flex-shrink:0;">
+      <h3>匯出資料</h3>
+      <button class="modal-btn cancel" id="export-copy-btn">複製全部</button>
+    </div>
+    <textarea id="export-textarea" readonly></textarea>
+    <div id="export-copy-hint"></div>
+    <div class="modal-btns" style="flex-shrink:0;">
+      <button class="modal-btn cancel" id="export-close">關閉</button>
+    </div>
+  </div>
+</div>
+
+<!-- QR Code Modal -->
+<div class="modal-overlay" id="qr-modal">
+  <div class="modal-box">
+    <h3>參與者掃碼投票留言</h3>
+    <div id="qrcode-container"></div>
+    <div id="qr-url-text"></div>
+    <div class="modal-btns">
+      <button class="modal-btn confirm" id="qr-close">關閉</button>
+    </div>
+  </div>
+</div>
+
+<!-- Firebase SDK (compat) -->
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+<!-- QR Code generator -->
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+
+<script>
+// ══════════════════════════════════════════════════════════════
+// FIREBASE  —  修改這裡換成你自己的設定
+// ══════════════════════════════════════════════════════════════
+const firebaseConfig = {
+  apiKey:            "AIzaSyAt2bOrVKbY82mOopaE8zBarJVgXF1AI_g",
+  authDomain:        "debate-timer-84877.firebaseapp.com",
+  databaseURL:       "https://debate-timer-84877-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId:         "debate-timer-84877",
+  storageBucket:     "debate-timer-84877.firebasestorage.app",
+  messagingSenderId: "833707572035",
+  appId:             "1:833707572035:web:ecf41d924b984711e78df6"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+// ══════════════════════════════════════════════════════════════
+// 管理員密碼  ← 請修改
+// ══════════════════════════════════════════════════════════════
+const ADMIN_PASSWORD = "debate2026";
+
+// ══════════════════════════════════════════════════════════════
+// 辯論題目（index.html 與 vote.html 各有一份，修改時兩邊要同步）
+//   short：大螢幕用短標籤；text：手機顯示完整選項
+// ══════════════════════════════════════════════════════════════
+const QUESTIONS = [
+  { title: "花蓮的低薪結構，是可以接受的地方現實嗎？", options: [
+    { short: "接受",         text: "接受，地方條件不同，薪資本來就會不同" },
+    { short: "不接受",       text: "不接受，不能用「花蓮行情」合理化低薪" },
+    { short: "理解但不認命", text: "可以理解，但不能把它當成永遠不會改變的現實" },
+  ]},
+  { title: "你會推薦朋友晚上去東大門夜市嗎？", options: [
+    { short: "會推薦",       text: "會，花蓮最推薦的晚上景點" },
+    { short: "不推薦",       text: "不會，不好逛且不好吃" },
+    { short: "不然去哪？",   text: "要不然花蓮晚上還可以去哪？" },
+  ]},
+  { title: "選舉年，當你跟家人的政治立場相反時怎麼做？", options: [
+    { short: "照樣討論",     text: "同桌吃飯相遇得到，和平討論或是大吵一架" },
+    { short: "避而不談",     text: "有理講不通，政治不上桌，避而不談" },
+    { short: "一家親",       text: "立場相同一家親" },
+  ]},
+  { title: "榮獲百大伴手禮的花蓮麻糬是個令人驕傲的伴手禮嗎？", options: [
+    { short: "是",           text: "是，花蓮麻糬送禮自用兩相宜" },
+    { short: "不是",         text: "不是，真的不會推薦別人買" },
+    { short: "好吃但沒然後", text: "麻糬好吃，但是就沒有然後了" },
+  ]},
+  { title: "很多人說花蓮的物價跟台北一樣，但不論如何，你覺得花蓮的物價是合理的嗎？", options: [
+    { short: "合理",         text: "合理，考量花東較高的物流運輸成本與基本工資調升，售價調高符合商業邏輯。" },
+    { short: "不合理",       text: "不合理，即使考慮運費與成本，花蓮物價仍高於許多西南部縣市，消費感受並不合理。" },
+    { short: "沒意見",       text: "沒有意見，物價高低應由市場機制自行調節，我們應該相信價格會由「看不見的手」決定。" },
+  ]},
+];
+const OPTION_LETTERS = ["A", "B", "C"];
+
+// 與談人票選（觀眾投票／休息 階段）
+const SPEAKER_VOTE_STAGE  = "觀眾投票／休息";
+const SPEAKER_VOTE_PROMPT = "投給最能說服你，或最能代表你對未來花蓮期待的與談人";
+const SPEAKERS = ["楊舒雅", "馬中原", "周欣宜", "尉　楷"];
+// 第一名照片（index.html 專用，順序同 SPEAKERS；512×512 頭肩裁切）
+//   crown：王冠底部中心在照片中的位置（%，頭頂）與傾斜角度
+const SPEAKER_PHOTOS = [
+  { src: "assets/speakers/yang.webp", crown: { x: 50, y: 15, rot: -4  } },
+  { src: "assets/speakers/ma.webp",   crown: { x: 48, y: 16, rot: 3   } },
+  { src: "assets/speakers/zhou.webp", crown: { x: 38, y: 10, rot: -8  } },
+  { src: "assets/speakers/wei.webp",  crown: { x: 31, y: 12, rot: -14 } },
+];
+
+// ══════════════════════════════════════════════════════════════
+// STAGES — 每題 15 分鐘：選邊站・投票 3 / 與談人立場說明 8 / 觀眾發言 2+2
+// ══════════════════════════════════════════════════════════════
+const STAGES = [];   // [name, seconds, questionIndex?]
+QUESTIONS.forEach((q, i) => {
+  const n = i + 1;
+  STAGES.push([`第${n}題｜選邊站・投票`,      180, i]);
+  STAGES.push([`第${n}題｜與談人立場說明`,    480, i]);
+  STAGES.push([`第${n}題｜觀眾發言 1`,        120, i]);
+  STAGES.push([`第${n}題｜觀眾發言 2`,        120, i]);
+});
+STAGES.push(
+  [SPEAKER_VOTE_STAGE, 600],
+  ["頒獎時間",         300],
+  ["與談人分享",       900],
+  ["活動結束",           0],
+);
+
+const CIRCUMFERENCE = 2 * Math.PI * 168;
+
+const cssVars = getComputedStyle(document.documentElement);
+const C = {
+  cream:    cssVars.getPropertyValue('--cream').trim(),
+  coral:    cssVars.getPropertyValue('--coral').trim(),
+  orange:   cssVars.getPropertyValue('--orange').trim(),
+  sky:      cssVars.getPropertyValue('--sky').trim(),
+  ink:      cssVars.getPropertyValue('--ink').trim(),
+  warn:     cssVars.getPropertyValue('--warn').trim(),
+  alert:    cssVars.getPropertyValue('--alert').trim(),
+  grayBlue: cssVars.getPropertyValue('--gray-blue').trim(),
+};
+
+// ── Timer state ───────────────────────────────────────────────
+let stageIndex     = 0;
+let stageTotalTime = STAGES[0][1];
+let timeLeft       = stageTotalTime;
+let isRunning      = false;
+let isOvertime     = false;
+let overtime       = 0;
+let tickInterval   = null;
+
+let runStart          = null;
+let runBaseLeft       = null;
+let runBaseIsOvertime = false;
+let runBaseOvertime   = 0;
+let lastDisplayedSec  = -1;
+let alarmPlayed       = false;
+
+// ── DOM refs ──────────────────────────────────────────────────
+const arcProgress   = document.getElementById("arc-progress");
+const timeText      = document.getElementById("time-text");
+const overtimeHint  = document.getElementById("overtime-hint");
+const sideLabel     = document.getElementById("side-label");
+const stageName     = document.getElementById("stage-name");
+const progressText  = document.getElementById("progress-text");
+const nextStageText = document.getElementById("next-stage-text");
+const stageSelect   = document.getElementById("stage-select");
+const dotsContainer = document.getElementById("dots-container");
+const btnToggle     = document.getElementById("btn-toggle");
+const commentList   = document.getElementById("comment-list");
+
+// ══════════════════════════════════════════════════════════════
+// AUDIO
+// ══════════════════════════════════════════════════════════════
+let audioCtx = null;
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+function playTick() {
+  try {
+    ensureAudio();
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.type = "square";
+    osc.frequency.setValueAtTime(1200, audioCtx.currentTime);
+    gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+    osc.start(audioCtx.currentTime); osc.stop(audioCtx.currentTime + 0.08);
+  } catch(e) {}
+}
+function playAlarm() {
+  try {
+    ensureAudio();
+    const now = audioCtx.currentTime;
+    [0, 0.35, 0.70].forEach(off => {
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.type = "sine";
+      [0,.05,.10,.15,.20].forEach((t,i) =>
+        osc.frequency.setValueAtTime(i%2===0?900:1100, now+off+t));
+      gain.gain.setValueAtTime(0.55, now+off);
+      gain.gain.exponentialRampToValueAtTime(0.001, now+off+0.28);
+      osc.start(now+off); osc.stop(now+off+0.28);
+    });
+  } catch(e) {}
+}
+
+// ══════════════════════════════════════════════════════════════
+// HELPERS
+// ══════════════════════════════════════════════════════════════
+function stageQuestion(idx) {
+  const q = STAGES[idx ?? stageIndex][2];
+  return typeof q === "number" ? q : null;
+}
+function stageSideLabel(idx) {
+  idx = idx ?? stageIndex;
+  if (idx >= STAGES.length - 1) return { text: "活動結束", color: C.cream };
+  const name = STAGES[idx][0];
+  if (name.includes("選邊站"))       return { text: "● 觀眾投票中",       color: C.sky   };
+  if (name.includes("與談人"))       return { text: "● 與談人發言",       color: C.coral };
+  if (name.includes("觀眾發言"))     return { text: "● 觀眾發言",         color: C.orange };
+  if (name === SPEAKER_VOTE_STAGE)   return { text: "● 與談人票選・休息", color: C.sky   };
+  return { text: "", color: C.cream };
+}
+function fmt(s) {
+  return `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`;
+}
+function fmtStageTime(s) {
+  if (!s) return "";
+  const m = Math.floor(s/60), sec = s%60;
+  return sec === 0 ? `${m} 分鐘` : `${m}:${String(sec).padStart(2,"0")}`;
+}
+function fmtTs(ts) {
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+}
+
+// ══════════════════════════════════════════════════════════════
+// TIMER DISPLAY
+// ══════════════════════════════════════════════════════════════
+function updateDisplay() {
+  const total = STAGES.length - 1, idx = stageIndex;
+  const q = stageQuestion();
+  stageName.textContent    = STAGES[idx][0];
+  progressText.textContent = idx >= total ? "活動已結束"
+    : q !== null ? `第 ${q+1} / ${QUESTIONS.length} 題` : `階段 ${idx+1} / ${total}`;
+
+  const sl = stageSideLabel();
+  sideLabel.textContent = sl.text; sideLabel.style.color = sl.color;
+
+  const ni = idx + 1;
+  if (ni < STAGES.length) {
+    const nn = STAGES[ni][0], nt = STAGES[ni][1];
+    nextStageText.textContent = nt === 0 ? `▶ ${nn}` : `▶ ${nn}（${fmtStageTime(nt)}）`;
+  } else {
+    nextStageText.textContent = "—";
+  }
+
+  updateDots(); updateToggleBtn();
+
+  if (isOvertime) {
+    timeText.textContent               = `+${fmt(overtime)}`;
+    timeText.style.fill                = C.alert;
+    arcProgress.style.strokeDashoffset = CIRCUMFERENCE;
+    overtimeHint.classList.add("visible");
+  } else {
+    timeText.textContent = fmt(timeLeft);
+    overtimeHint.classList.remove("visible");
+    arcProgress.style.strokeDashoffset = CIRCUMFERENCE * (1 - (stageTotalTime > 0 ? timeLeft/stageTotalTime : 0));
+    timeText.style.fill = timeLeft === 0 ? C.alert : timeLeft <= 30 ? C.warn : C.cream;
+  }
+}
+
+function updateToggleBtn() {
+  const isEnd = STAGES[stageIndex][1] === 0;
+  btnToggle.textContent = isEnd ? "活動結束" : isRunning ? "⏸ 暫停" : "▶ 開始";
+  btnToggle.disabled    = !isAdminMode || isEnd;
+  btnToggle.classList.toggle("running", isRunning && !isEnd);
+}
+
+function buildDots() {
+  dotsContainer.innerHTML = "";
+  for (let i = 0; i < STAGES.length - 1; i++) {
+    const item = document.createElement("div");
+    item.className = "dot-item"; item.title = STAGES[i][0];
+    const dot = document.createElement("div"); dot.className = "dot future";
+    item.appendChild(dot);
+    item.addEventListener("click", () => { stageIndex = i; loadStage(); });
+    dotsContainer.appendChild(item);
+  }
+}
+function updateDots() {
+  dotsContainer.querySelectorAll(".dot").forEach((dot, i) => {
+    dot.className = "dot " + (i < stageIndex ? "past" : i === stageIndex ? "current" : "future");
+  });
+}
+
+// ══════════════════════════════════════════════════════════════
+// TIMER LOGIC  (Date.now() drift compensation)
+// ══════════════════════════════════════════════════════════════
+function tick() {
+  if (!isRunning) return;
+
+  const elapsed = Math.floor((Date.now() - runStart) / 1000);
+  let currentSec;
+  if (runBaseIsOvertime) {
+    overtime = runBaseOvertime + elapsed; timeLeft = 0; isOvertime = true;
+    currentSec = -(runBaseOvertime + elapsed);
+  } else {
+    const remaining = runBaseLeft - elapsed;
+    if (remaining > 0) {
+      timeLeft = remaining; isOvertime = false; overtime = 0; currentSec = remaining;
+    } else {
+      if (!alarmPlayed) { playAlarm(); alarmPlayed = true; }
+      timeLeft = 0; isOvertime = true; overtime = -remaining; currentSec = remaining;
+    }
+  }
+  if (currentSec !== lastDisplayedSec) {
+    if (currentSec > 0 && currentSec <= 10) playTick();
+    lastDisplayedSec = currentSec;
+  }
+  updateDisplay();
+}
+
+function toggleTimer() {
+  if (STAGES[stageIndex][1] === 0) return;
+  ensureAudio();
+  isRunning = !isRunning;
+  if (isRunning) {
+    runStart = Date.now(); runBaseLeft = timeLeft;
+    runBaseIsOvertime = isOvertime; runBaseOvertime = overtime;
+    lastDisplayedSec = isOvertime ? -overtime : timeLeft;
+    alarmPlayed = isOvertime;
+    tickInterval = setInterval(tick, 200);
+  } else {
+    clearInterval(tickInterval); tickInterval = null;
+  }
+  updateToggleBtn();
+  publishTimerState();
+}
+
+function resetTimer() {
+  clearInterval(tickInterval); tickInterval = null;
+  isRunning = false; overtime = 0; isOvertime = false;
+  stageTotalTime = STAGES[stageIndex][1]; timeLeft = stageTotalTime;
+  updateDisplay();
+  publishTimerState();
+}
+
+function addTime(seconds) {
+  if (seconds > 0) {
+    if (isOvertime) {
+      if (overtime >= seconds) { overtime -= seconds; }
+      else { const back = seconds - overtime; overtime = 0; isOvertime = false; timeLeft = back; stageTotalTime = back; }
+    } else { timeLeft += seconds; if (timeLeft > stageTotalTime) stageTotalTime = timeLeft; }
+  } else {
+    const d = Math.abs(seconds);
+    if (isOvertime) { overtime += d; }
+    else { timeLeft -= d; if (timeLeft <= 0) { overtime = -timeLeft; timeLeft = 0; isOvertime = true; } }
+  }
+  if (isRunning) {
+    runStart = Date.now(); runBaseLeft = timeLeft;
+    runBaseIsOvertime = isOvertime; runBaseOvertime = overtime;
+    lastDisplayedSec = isOvertime ? -overtime : timeLeft;
+  }
+  updateDisplay();
+  publishTimerState();
+}
+
+function loadStage() {
+  clearInterval(tickInterval); tickInterval = null;
+  isRunning = false; overtime = 0; isOvertime = false;
+  stageTotalTime = STAGES[stageIndex][1]; timeLeft = stageTotalTime;
+  stageSelect.value = stageIndex;
+  syncStageToFirebase();
+
+  renderVoteCard();
+  renderVoteOverlay();
+  updateDisplay();
+}
+
+// Sync stage + active question to Firebase so vote.html knows what to show
+function syncStageToFirebase() {
+  db.ref("debate/config/currentStage").set(STAGES[stageIndex][0]).catch(() => {});
+  db.ref("debate/config/activeQuestion").set(stageQuestion()).catch(() => {});
+  publishTimerState();
+}
+
+// ══════════════════════════════════════════════════════════════
+// MULTI-SCREEN SYNC — the admin screen publishes its timer state to
+// debate/config/display; every other (non-admin) main screen mirrors it.
+// Times are in server ms (local + .info/serverTimeOffset) so screens with
+// slightly different clocks still count down together.
+// ══════════════════════════════════════════════════════════════
+let serverOffset = 0;
+db.ref(".info/serverTimeOffset").on("value", snap => { serverOffset = snap.val() || 0; });
+
+function publishTimerState() {
+  if (!isAdminMode) return;
+  db.ref("debate/config/display").set({
+    stageIndex,
+    stageTotalTime,
+    isRunning,
+    // While running, publish the baseline of the current run segment plus when it started
+    timeLeft:   isRunning ? runBaseLeft       : timeLeft,
+    isOvertime: isRunning ? runBaseIsOvertime : isOvertime,
+    overtime:   isRunning ? runBaseOvertime   : overtime,
+    at:         (isRunning ? runStart : Date.now()) + serverOffset,
+  }).catch(() => {});
+}
+
+function applyDisplayState(st) {
+  if (isAdminMode || !st) return; // the admin screen is the source of truth
+  const idx = st.stageIndex;
+  if (!(idx >= 0 && idx < STAGES.length)) return;
+
+  clearInterval(tickInterval); tickInterval = null;
+  const stageChanged = idx !== stageIndex;
+  stageIndex     = idx;
+  stageSelect.value = idx;
+  stageTotalTime = st.stageTotalTime ?? STAGES[idx][1];
+  timeLeft       = st.timeLeft ?? stageTotalTime;
+  isOvertime     = !!st.isOvertime;
+  overtime       = st.overtime || 0;
+  isRunning      = !!st.isRunning;
+
+  if (isRunning) {
+    runStart          = (st.at || Date.now() + serverOffset) - serverOffset; // back to local clock
+    runBaseLeft       = timeLeft;
+    runBaseIsOvertime = isOvertime;
+    runBaseOvertime   = overtime;
+    lastDisplayedSec  = isOvertime ? -overtime : timeLeft;
+    alarmPlayed       = isOvertime;
+    tickInterval = setInterval(tick, 200);
+    tick();
+  }
+  if (stageChanged) { renderVoteCard(); renderVoteOverlay(); }
+  updateDisplay();
+}
+
+db.ref("debate/config/display").on("value", snap => applyDisplayState(snap.val()));
+
+function nextStage() { if (stageIndex < STAGES.length - 1) { stageIndex++; loadStage(); } }
+function prevStage() { if (stageIndex > 0)                 { stageIndex--; loadStage(); } }
+
+// ══════════════════════════════════════════════════════════════
+// SELECT
+// ══════════════════════════════════════════════════════════════
+STAGES.forEach(([name], i) => {
+  const opt = document.createElement("option");
+  opt.value = i; opt.textContent = name;
+  stageSelect.appendChild(opt);
+});
+stageSelect.addEventListener("change", () => { stageIndex = +stageSelect.value; loadStage(); });
+
+// ══════════════════════════════════════════════════════════════
+// FIREBASE: VOTES — per-question A/B/C + speaker vote
+// ══════════════════════════════════════════════════════════════
+let qCounts       = QUESTIONS.map(() => [0, 0, 0]);
+let speakerCounts = SPEAKERS.map(() => 0);
+
+db.ref("debate/qVotes").on("value", snap => {
+  qCounts = QUESTIONS.map(() => [0, 0, 0]);
+  snap.forEach(qSnap => {
+    const qi = parseInt(qSnap.key);
+    if (!(qi >= 0 && qi < QUESTIONS.length)) return;
+    qSnap.forEach(vSnap => {
+      const oi = OPTION_LETTERS.indexOf((vSnap.val() || {}).choice);
+      if (oi >= 0) qCounts[qi][oi]++;
+    });
+  });
+  renderVoteCard(); renderVoteOverlay();
+});
+
+db.ref("debate/speakerVotes").on("value", snap => {
+  speakerCounts = SPEAKERS.map(() => 0);
+  snap.forEach(vSnap => {
+    const si = (vSnap.val() || {}).speaker;
+    if (si >= 0 && si < SPEAKERS.length) speakerCounts[si]++;
+  });
+  renderVoteCard(); renderVoteOverlay();
+});
+
+function pctOf(n, total) { return total > 0 ? Math.round(n / total * 100) : 0; }
+
+// Right-panel card: live A/B/C during a question, speaker-vote status otherwise
+// Header stickers: votes on the current question (or speaker votes outside questions),
+// visible comments, and likes on those comments — all from data already being listened to.
+function renderLiveStats() {
+  const q = stageQuestion();
+  const votes = q !== null ? qCounts[q].reduce((a, b) => a + b, 0)
+                           : speakerCounts.reduce((a, b) => a + b, 0);
+  const likes = commentsCache.reduce((n, c) => n + Object.keys(likesCache[c.id] || {}).length, 0);
+  document.getElementById("stat-votes-label").textContent = q !== null ? "已投票" : "與談人票";
+  setStat("stat-votes", votes);
+  setStat("stat-comments", commentsCache.length);
+  setStat("stat-likes", likes);
+}
+function setStat(id, n) {
+  const el = document.getElementById(id);
+  if (el.textContent === String(n)) return;
+  el.textContent = n;
+  el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump");
+}
+
+function renderVoteCard() {
+  const q     = stageQuestion();
+  const title = document.getElementById("vote-card-title");
+  const qEl   = document.getElementById("vote-card-question");
+  const rows  = document.getElementById("vote-card-rows");
+  const note  = document.getElementById("vote-card-note");
+  const totalEl = document.getElementById("live-vote-total");
+  rows.innerHTML = "";
+
+  if (q !== null) {
+    const counts = qCounts[q];
+    const total  = counts.reduce((a, b) => a + b, 0);
+    title.textContent   = `第 ${q+1} 題｜即時投票`;
+    qEl.textContent     = QUESTIONS[q].title;
+    totalEl.textContent = `共 ${total} 票`;
+    note.textContent    = "";
+    QUESTIONS[q].options.forEach((opt, i) => {
+      const cls = `opt-${OPTION_LETTERS[i].toLowerCase()}`;
+      const row = document.createElement("div"); row.className = "vc-row";
+      const letter = document.createElement("span"); letter.className = `opt-letter ${cls}`;
+      letter.textContent = OPTION_LETTERS[i];
+      const label = document.createElement("span"); label.className = "vc-label";
+      label.textContent = opt.short;
+      const bar  = document.createElement("div"); bar.className = "vc-bar";
+      const fill = document.createElement("div"); fill.className = `vc-fill ${cls}`;
+      fill.style.width = pctOf(counts[i], total) + "%";
+      bar.appendChild(fill);
+      const num = document.createElement("span"); num.className = "vc-num";
+      num.textContent = `${counts[i]} 票・${pctOf(counts[i], total)}%`;
+      row.append(letter, label, bar, num);
+      rows.appendChild(row);
+    });
+  } else {
+    const total = speakerCounts.reduce((a, b) => a + b, 0);
+    title.textContent   = "與談人票選";
+    qEl.textContent     = SPEAKER_VOTE_PROMPT;
+    totalEl.textContent = `共 ${total} 票`;
+    note.textContent    = STAGES[stageIndex][0] === SPEAKER_VOTE_STAGE
+      ? "請用手機投票，休息結束前都可以改選" : "結果由主持人公布";
+  }
+  renderLiveStats(); // runs on every stage / vote change
+}
+
+// Fullscreen result: current question during Q stages, speaker ranking otherwise
+function renderVoteOverlay() {
+  const q     = stageQuestion();
+  const rowsEl = document.getElementById("vro-rows");
+  rowsEl.innerHTML = "";
+  let items, total;
+
+  if (q !== null) {
+    const counts = qCounts[q];
+    total = counts.reduce((a, b) => a + b, 0);
+    document.getElementById("vro-label").textContent = `第 ${q+1} 題｜投票結果`;
+    document.getElementById("vro-topic").textContent = QUESTIONS[q].title;
+    items = QUESTIONS[q].options.map((opt, i) => ({
+      badge: OPTION_LETTERS[i], cls: `opt-${OPTION_LETTERS[i].toLowerCase()}`, name: opt.short, n: counts[i]
+    }));
+  } else {
+    total = speakerCounts.reduce((a, b) => a + b, 0);
+    document.getElementById("vro-label").textContent = "與談人票選結果";
+    document.getElementById("vro-topic").textContent = SPEAKER_VOTE_PROMPT;
+    items = SPEAKERS.map((name, i) => ({ cls: "opt-c", name, n: speakerCounts[i], idx: i }))
+      .sort((a, b) => b.n - a.n);
+    // Badge = rank (ties share a rank)
+    items.forEach(it => { it.badge = String(1 + items.filter(o => o.n > it.n).length); });
+  }
+  const max = Math.max(...items.map(it => it.n));
+  renderPodium(q === null && max > 0 ? items.filter(it => it.n === max).map(it => it.idx) : []);
+  items.forEach(it => {
+    const row = document.createElement("div");
+    row.className = "vro-row" + (q === null && max > 0 && it.n === max ? " vro-winner" : "");
+    const badge = document.createElement("span"); badge.className = `opt-letter ${it.cls}`;
+    badge.textContent = it.badge;
+    const name = document.createElement("span"); name.className = "vro-name";
+    name.textContent = (q === null && max > 0 && it.n === max ? "🏆 " : "") + it.name;
+    const bar  = document.createElement("div"); bar.className = "vro-bar";
+    const fill = document.createElement("div"); fill.className = `vro-fill ${q === null ? "opt-a" : it.cls}`;
+    fill.style.width = pctOf(it.n, total) + "%";
+    bar.appendChild(fill);
+    const num = document.createElement("span"); num.className = "vro-num";
+    num.textContent = it.n;
+    const small = document.createElement("small"); small.textContent = `票・${pctOf(it.n, total)}%`;
+    num.appendChild(small);
+    row.append(badge, name, bar, num);
+    rowsEl.appendChild(row);
+  });
+  document.getElementById("vro-total").textContent = `共 ${total} 票`;
+}
+
+// ── Winner photo(s) with a crown; photo pops in and the crown drops on reveal ──
+const CROWN_SVG = `<svg class="podium-crown" viewBox="0 0 120 92" aria-hidden="true">
+  <path d="M8 34 L32 58 L60 10 L88 58 L112 34 L102 84 L18 84 Z" fill="#FFD400" stroke="#111111" stroke-width="6" stroke-linejoin="round"/>
+  <rect x="16" y="70" width="88" height="16" fill="#FFE766" stroke="#111111" stroke-width="6" stroke-linejoin="round"/>
+  <circle cx="8"   cy="30" r="8" fill="#F51406" stroke="#111111" stroke-width="5"/>
+  <circle cx="60"  cy="8"  r="8" fill="#1F3FBF" stroke="#111111" stroke-width="5"/>
+  <circle cx="112" cy="30" r="8" fill="#F51406" stroke="#111111" stroke-width="5"/>
+  <circle cx="60"  cy="78" r="5" fill="#1F3FBF" stroke="#111111" stroke-width="3"/>
+</svg>`;
+SPEAKER_PHOTOS.forEach(p => { new Image().src = p.src; }); // preload
+let podiumKey = "";
+
+function renderPodium(winners) {
+  const key = winners.join(",");
+  if (key === podiumKey) return;       // same winner(s): leave as is
+  podiumKey = key;
+  const el = document.getElementById("vro-podium");
+  el.innerHTML = "";
+  el.dataset.count = winners.length;
+  el.parentElement.dataset.podium = winners.length;
+  winners.forEach(i => {
+    const { src, crown } = SPEAKER_PHOTOS[i];
+    const card  = document.createElement("div"); card.className = "podium-card";
+    const photo = document.createElement("div"); photo.className = "podium-photo";
+    photo.style.setProperty("--x",   crown.x + "%");
+    photo.style.setProperty("--y",   crown.y + "%");
+    photo.style.setProperty("--rot", crown.rot + "deg");
+    const img = document.createElement("img");
+    img.src = src; img.alt = `${SPEAKERS[i]} 照片`;
+    photo.appendChild(img);
+    photo.insertAdjacentHTML("beforeend", CROWN_SVG);
+    const name = document.createElement("div"); name.className = "podium-name";
+    name.textContent = `🏆 ${SPEAKERS[i]}`;
+    card.append(photo, name);
+    el.appendChild(card);
+  });
+  animatePodium();
+}
+
+// Replay the pop-in / crown-drop animation
+function animatePodium() {
+  const el = document.getElementById("vro-podium");
+  el.classList.remove("podium-play");
+  void el.offsetWidth; // restart CSS animations
+  el.classList.add("podium-play");
+}
+
+// ══════════════════════════════════════════════════════════════
+// FIREBASE: COMMENTS
+// ══════════════════════════════════════════════════════════════
+let isAdminMode = false;
+let commentsCache = [];
+let likesCache    = {};
+
+db.ref("debate/comments").orderByChild("createdAt").on("value", snap => {
+  commentsCache = [];
+  snap.forEach(child => {
+    const c = child.val();
+    if (c && typeof c === 'object' && !c.deleted) commentsCache.push({ id: child.key, ...c });
+  });
+  renderComments(commentsCache);
+  renderLiveStats();
+});
+
+db.ref("debate/likes").on("value", snap => {
+  likesCache = snap.val() || {};
+  // Only patch like badges — no full re-render
+  commentsCache.forEach(c => {
+    const item = commentList.querySelector(`[data-id="${c.id}"]`);
+    if (!item) return;
+    const right = item.querySelector(".comment-right");
+    const old   = right.querySelector(".comment-likes");
+    if (old) old.remove();
+    const n = Object.keys(likesCache[c.id] || {}).length;
+    if (n > 0) {
+      const el = document.createElement("span");
+      el.className   = "comment-likes";
+      el.textContent = `👍 ${n}`;
+      right.insertBefore(el, right.firstChild);
+    }
+  });
+  renderLiveStats();
+});
+
+function renderComments(list) {
+  document.getElementById("comment-count").textContent = list.length ? `${list.length} 則` : "";
+
+  if (list.length === 0) {
+    commentList.innerHTML = "<div id='no-comments'>留言將即時顯示於此</div>";
+    return;
+  }
+
+  const atBottom = commentList.scrollHeight - commentList.scrollTop - commentList.clientHeight < 80;
+  commentList.innerHTML = "";
+
+  list.forEach(c => {
+    const item = document.createElement("div");
+    item.className = "comment-item";
+    item.dataset.id = c.id;
+
+    const meta = document.createElement("div"); meta.className = "comment-meta";
+    const nick = document.createElement("span"); nick.className = "comment-nick";
+    nick.textContent = c.nickname || "匿名";
+
+    const right = document.createElement("div"); right.className = "comment-right";
+    const time  = document.createElement("span"); time.className = "comment-time";
+    time.textContent = fmtTs(c.createdAt);
+    const del   = document.createElement("button"); del.className = "comment-del";
+    del.textContent = "✕"; del.title = "刪除留言";
+    del.addEventListener("click", () => {
+      if (confirm(`刪除「${c.nickname}」的留言？`))
+        db.ref(`debate/comments/${c.id}`).update({ deleted: true });
+    });
+
+    const likeCount = Object.keys(likesCache[c.id] || {}).length;
+    if (likeCount > 0) {
+      const likeEl = document.createElement("span");
+      likeEl.className   = "comment-likes";
+      likeEl.textContent = `👍 ${likeCount}`;
+      right.append(likeEl);
+    }
+    right.append(time, del);
+    meta.append(nick, right);
+
+    const text = document.createElement("div"); text.className = "comment-text";
+    text.textContent = c.text;
+
+    item.append(meta, text);
+    commentList.appendChild(item);
+  });
+
+  if (isAdminMode) commentList.parentElement.classList.add("admin-active");
+  if (atBottom) commentList.scrollTop = commentList.scrollHeight;
+}
+
+function deleteComment(id) {
+  db.ref(`debate/comments/${id}`).update({ deleted: true });
+}
+
+// ══════════════════════════════════════════════════════════════
+// ADMIN MODE
+// ══════════════════════════════════════════════════════════════
+const adminModal = document.getElementById("admin-modal");
+const adminPwd   = document.getElementById("admin-pwd");
+const adminError = document.getElementById("admin-error");
+const adminBtn   = document.getElementById("admin-btn");
+const commentSection = document.getElementById("right-panel");
+
+// ── Enable / disable all admin-gated controls ─────────────────
+function setControlsEnabled(on) {
+  ["btn-prev", "btn-next", "btn-reset", "btn-p30", "btn-p60", "btn-m30", "btn-m60"].forEach(id => {
+    const el = document.getElementById(id); if (el) el.disabled = !on;
+  });
+  stageSelect.disabled = !on;
+  document.body.classList.toggle("admin-mode", on);
+  // Dot bar: block pointer events when not admin
+  dotsContainer.querySelectorAll(".dot-item").forEach(d => {
+    d.style.pointerEvents = on ? "" : "none";
+    d.style.cursor        = on ? "" : "default";
+  });
+  // Toggle btn respects isAdminMode via updateToggleBtn()
+  updateToggleBtn();
+}
+
+adminBtn.addEventListener("click", () => {
+  if (isAdminMode) {
+    // Stop timer before logging out
+    if (isRunning) {
+      clearInterval(tickInterval); tickInterval = null;
+      isRunning = false;
+    }
+    isAdminMode = false;
+    adminBtn.textContent = "管理員";
+    adminBtn.classList.remove("danger");
+    commentSection.classList.remove("admin-active");
+    setControlsEnabled(false);
+  } else {
+    adminPwd.value = ""; adminError.style.display = "none";
+    adminModal.classList.add("open");
+    setTimeout(() => adminPwd.focus(), 50);
+  }
+});
+
+document.getElementById("admin-confirm").addEventListener("click", confirmAdmin);
+document.getElementById("admin-cancel").addEventListener("click", () => adminModal.classList.remove("open"));
+adminPwd.addEventListener("keydown", e => { if (e.key === "Enter") confirmAdmin(); });
+
+function confirmAdmin() {
+  if (adminPwd.value === ADMIN_PASSWORD) {
+    isAdminMode = true;
+    adminBtn.textContent = "離開管理員";
+    adminBtn.classList.add("danger");
+    commentSection.classList.add("admin-active");
+    adminModal.classList.remove("open");
+    setControlsEnabled(true);
+    syncStageToFirebase(); // phones follow this screen from now on
+  } else {
+    adminError.style.display = "block";
+    adminPwd.select();
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+// VOTE REVEAL (admin only)
+// ══════════════════════════════════════════════════════════════
+let voteRevealed = false;
+
+db.ref("debate/config/voteRevealed").on("value", snap => {
+  const wasRevealed = voteRevealed;
+  voteRevealed = snap.val() === true;
+  document.body.classList.toggle("vote-revealed", voteRevealed);
+  if (voteRevealed && !wasRevealed && podiumKey) animatePodium(); // replay the reveal each time
+  const btn = document.getElementById("reveal-vote-btn");
+  btn.textContent = voteRevealed ? "取消公布" : "公布結果";
+  btn.classList.toggle("danger", voteRevealed);
+});
+
+document.getElementById("reveal-vote-btn").addEventListener("click", () => {
+  db.ref("debate/config/voteRevealed").set(!voteRevealed);
+});
+document.getElementById("vro-close-btn").addEventListener("click", () => {
+  db.ref("debate/config/voteRevealed").set(false);
+});
+
+// ══════════════════════════════════════════════════════════════
+// VOTE OPEN / CLOSE (admin only)
+// ══════════════════════════════════════════════════════════════
+let votingOpen = true;
+
+db.ref("debate/config/votingOpen").on("value", snap => {
+  votingOpen = snap.val() !== false;
+  const btn = document.getElementById("toggle-vote-btn");
+  btn.textContent = votingOpen ? "停止投票" : "開放投票";
+  btn.classList.toggle("danger", votingOpen);
+});
+
+document.getElementById("toggle-vote-btn").addEventListener("click", () => {
+  db.ref("debate/config/votingOpen").set(!votingOpen);
+});
+
+// ══════════════════════════════════════════════════════════════
+// CLEAR VOTES (admin only)
+// ══════════════════════════════════════════════════════════════
+document.getElementById("clear-votes-btn").addEventListener("click", () => {
+  if (!confirm("確定要清除所有投票紀錄（5 題＋與談人票選）嗎？此操作無法復原。")) return;
+  Promise.all([db.ref("debate/qVotes").once("value"), db.ref("debate/speakerVotes").once("value")])
+    .then(([qSnap, sSnap]) => {
+      const qUpdates = {}, sUpdates = {};
+      qSnap.forEach(q => q.forEach(v => { qUpdates[`${q.key}/${v.key}`] = null; }));
+      sSnap.forEach(v => { sUpdates[v.key] = null; });
+      if (Object.keys(qUpdates).length) db.ref("debate/qVotes").update(qUpdates);
+      if (Object.keys(sUpdates).length) db.ref("debate/speakerVotes").update(sUpdates);
+    });
+});
+
+// ══════════════════════════════════════════════════════════════
+// CLEAR COMMENTS (admin only) — soft delete, same as per-comment ✕
+// ══════════════════════════════════════════════════════════════
+document.getElementById("clear-comments-btn").addEventListener("click", () => {
+  if (!commentsCache.length) return;
+  if (confirm(`確定要刪除目前全部 ${commentsCache.length} 則留言嗎？`)) {
+    const updates = {};
+    commentsCache.forEach(c => { updates[`${c.id}/deleted`] = true; });
+    db.ref("debate/comments").update(updates);
+  }
+});
+
+// ══════════════════════════════════════════════════════════════
+// EXPORT
+// ══════════════════════════════════════════════════════════════
+function buildExportText(data) {
+  const now     = new Date();
+  const dateStr = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
+  const timeStr = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
+  const lines   = [];
+
+  lines.push("═══════════════════════════════════════");
+  lines.push("  自作自受的花蓮人 — 第四場辯論活動記錄");
+  lines.push(`  匯出時間：${dateStr} ${timeStr}`);
+  lines.push("═══════════════════════════════════════");
+  lines.push("");
+
+  // 各題投票
+  QUESTIONS.forEach((q, qi) => {
+    const counts = [0, 0, 0];
+    Object.values((data.qVotes || {})[qi] || {}).forEach(v => {
+      const oi = OPTION_LETTERS.indexOf(v && v.choice);
+      if (oi >= 0) counts[oi]++;
+    });
+    const total = counts.reduce((a, b) => a + b, 0);
+    lines.push(`【第 ${qi+1} 題】${q.title}（共 ${total} 票）`);
+    q.options.forEach((opt, i) => {
+      lines.push(`  ${OPTION_LETTERS[i]}. ${opt.text}`);
+      lines.push(`     → ${counts[i]} 票（${pctOf(counts[i], total)}%）`);
+    });
+    lines.push("");
+  });
+
+  // 與談人票選
+  const sCounts = SPEAKERS.map(() => 0);
+  Object.values(data.speakerVotes || {}).forEach(v => {
+    if (v && v.speaker >= 0 && v.speaker < SPEAKERS.length) sCounts[v.speaker]++;
+  });
+  const sTotal = sCounts.reduce((a, b) => a + b, 0);
+  lines.push(`【與談人票選】（共 ${sTotal} 票）`);
+  SPEAKERS.forEach((name, i) => lines.push(`  ${name}：${sCounts[i]} 票（${pctOf(sCounts[i], sTotal)}%）`));
+  lines.push("");
+
+  // 留言
+  const comments = data.comments || {};
+  const likes    = data.likes    || {};
+  const cList = Object.entries(comments)
+    .filter(([, c]) => !c.deleted)
+    .sort(([, a], [, b]) => a.createdAt - b.createdAt);
+  lines.push(`【留言紀錄】（共 ${cList.length} 則）`);
+  if (cList.length === 0) {
+    lines.push("  （無留言）");
+  } else {
+    cList.forEach(([key, c]) => {
+      const d         = new Date(c.createdAt);
+      const ts        = `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+      const who       = c.nickname || "匿名";
+      const likeCount = likes[key] ? Object.keys(likes[key]).length : 0;
+      const likeStr   = likeCount > 0 ? `  👍${likeCount}` : "";
+      lines.push(`  [${ts}] ${who}：${c.text}${likeStr}`);
+    });
+  }
+  lines.push("");
+
+  lines.push("═══════════════════════════════════════");
+  return lines.join("\n");
+}
+
+document.getElementById("export-btn").addEventListener("click", () => {
+  Promise.all([
+    db.ref("debate/qVotes").once("value"),
+    db.ref("debate/speakerVotes").once("value"),
+    db.ref("debate/comments").once("value"),
+    db.ref("debate/likes").once("value"),
+  ]).then(([qSnap, speakerSnap, commentsSnap, likesSnap]) => {
+    const data = {
+      qVotes:       qSnap.val()        || {},
+      speakerVotes: speakerSnap.val()  || {},
+      comments:     commentsSnap.val() || {},
+      likes:        likesSnap.val()    || {},
+    };
+    const text = buildExportText(data);
+    const ta   = document.getElementById("export-textarea");
+    ta.value   = text;
+    document.getElementById("export-copy-hint").textContent = "";
+    document.getElementById("export-modal").classList.add("open");
+    setTimeout(() => { ta.focus(); ta.select(); }, 80);
+  }).catch(err => {
+    alert("讀取資料失敗：" + err.message);
+  });
+});
+
+document.getElementById("export-close").addEventListener("click", () =>
+  document.getElementById("export-modal").classList.remove("open"));
+
+document.getElementById("export-copy-btn").addEventListener("click", () => {
+  const ta   = document.getElementById("export-textarea");
+  const hint = document.getElementById("export-copy-hint");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(ta.value).then(() => {
+      hint.textContent = "✓ 已複製到剪貼簿";
+      setTimeout(() => { hint.textContent = ""; }, 2500);
+    }).catch(() => {
+      ta.select(); hint.textContent = "請手動 Ctrl+A → Ctrl+C 複製";
+    });
+  } else {
+    ta.select();
+    document.execCommand("copy");
+    hint.textContent = "✓ 已複製到剪貼簿";
+    setTimeout(() => { hint.textContent = ""; }, 2500);
+  }
+});
+
+// ══════════════════════════════════════════════════════════════
+// QR CODE
+// ══════════════════════════════════════════════════════════════
+let qrGenerated = false;
+document.getElementById("qr-btn").addEventListener("click", () => {
+  const voteUrl = new URL("vote.html", window.location.href).href;
+  document.getElementById("qr-url-text").textContent = voteUrl;
+  if (!qrGenerated) {
+    new QRCode(document.getElementById("qrcode-container"), {
+      text: voteUrl, width: 200, height: 200,
+      colorDark: "#111111", colorLight: "#FFFFFF",
+      correctLevel: QRCode.CorrectLevel.M
+    });
+    qrGenerated = true;
+  }
+  document.getElementById("qr-modal").classList.add("open");
+});
+document.getElementById("qr-close").addEventListener("click", () =>
+  document.getElementById("qr-modal").classList.remove("open"));
+
+// ══════════════════════════════════════════════════════════════
+// BUTTONS & KEYBOARD
+// ══════════════════════════════════════════════════════════════
+document.getElementById("btn-prev").addEventListener("click",   prevStage);
+document.getElementById("btn-toggle").addEventListener("click", toggleTimer);
+document.getElementById("btn-next").addEventListener("click",   nextStage);
+document.getElementById("btn-reset").addEventListener("click",  resetTimer);
+document.getElementById("btn-p30").addEventListener("click", () => addTime(30));
+document.getElementById("btn-p60").addEventListener("click", () => addTime(60));
+document.getElementById("btn-m30").addEventListener("click", () => addTime(-30));
+document.getElementById("btn-m60").addEventListener("click", () => addTime(-60));
+
+const btnFs = document.getElementById("btn-fs");
+btnFs.addEventListener("click", () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(()=>{});
+  else document.exitFullscreen().catch(()=>{});
+});
+document.addEventListener("fullscreenchange", () => {
+  btnFs.textContent = document.fullscreenElement ? "✕ 離開全螢幕" : "⛶ 全螢幕";
+});
+
+document.addEventListener("keydown", e => {
+  if (document.activeElement === stageSelect) return;
+  if (document.querySelector(".modal-overlay.open")) {
+    if (e.key === "Escape") document.querySelectorAll(".modal-overlay").forEach(m => m.classList.remove("open"));
+    return;
+  }
+  if (!isAdminMode) return; // all shortcuts require admin login
+  switch(e.key) {
+    case " ":          e.preventDefault(); toggleTimer(); break;
+    case "ArrowRight": e.preventDefault(); nextStage();   break;
+    case "ArrowLeft":  e.preventDefault(); prevStage();   break;
+    case "r": case "R": resetTimer(); break;
+    case "F11":
+      e.preventDefault();
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(()=>{});
+      else document.exitFullscreen().catch(()=>{});
+      break;
+  }
+});
+
+// ══════════════════════════════════════════════════════════════
+// FIREBASE CLEANUP  — detach all listeners on page unload
+// ══════════════════════════════════════════════════════════════
+window.addEventListener("beforeunload", () => {
+  db.ref("debate/qVotes").off();
+  db.ref("debate/speakerVotes").off();
+  db.ref("debate/comments").off();
+  db.ref("debate/likes").off();
+  db.ref("debate/config/votingOpen").off();
+  db.ref("debate/config/voteRevealed").off();
+  db.ref("debate/config/display").off();
+  db.ref(".info/serverTimeOffset").off();
+});
+
+// ══════════════════════════════════════════════════════════════
+// INIT
+// ══════════════════════════════════════════════════════════════
+arcProgress.style.strokeDasharray  = CIRCUMFERENCE;
+arcProgress.style.strokeDashoffset = 0;
+buildDots();
+setControlsEnabled(false); // all controls locked until admin login
+renderVoteCard();
+renderVoteOverlay();
+updateDisplay();
+</script>
+</body>
+</html>
